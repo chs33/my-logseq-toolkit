@@ -14,7 +14,7 @@ import {
   type GraphForceSettings
 } from "./graphSettings";
 
-export function App() {
+export function App({ onClose }: { onClose?: () => void } = {}) {
   const [filters, setFilters] = useState<GraphFilters>(DEFAULT_FILTERS);
   const [showSuggestions, setShowSuggestions] = useState(true);
   const [showSettings, setShowSettings] = useState(false);
@@ -46,6 +46,7 @@ export function App() {
             <button type="button" className={showReferences ? "is-active" : ""} onClick={() => setShowReferences((value) => !value)} title="Toggle references" aria-label="Toggle references">≡</button>
             <button type="button" className={showSettings ? "is-active" : ""} onClick={() => setShowSettings((value) => !value)} title="Graph settings" aria-label="Graph settings">⚙</button>
             <button type="button" onClick={refresh} title="Refresh graph" aria-label="Refresh graph">↻</button>
+            {onClose && <button type="button" onClick={onClose} title="Close graph" aria-label="Close graph">×</button>}
           </div>
         </header>
         <div className={`lg-content ${showReferences ? "" : "references-hidden"}`}>

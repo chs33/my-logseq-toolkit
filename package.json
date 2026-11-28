@@ -5,6 +5,7 @@
   "title": "My Logseq Toolkit",
   "description": "A growing collection of tools for Logseq, including a block-aware local graph and references panel.",
   "main": "dist/index.html",
+  "effect": true,
   "license": "MIT",
   "scripts": {
     "dev": "vite",

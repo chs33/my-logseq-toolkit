@@ -1,11 +1,13 @@
 export type Entity = Record<string, unknown>;
-export type Exclusion = "today" | "properties" | "content" | "references" | "unreadable";
+export type Exclusion = "today" | "recycled" | "properties" | "content" | "references" | "unreadable";
+
+export const RECYCLE_PAGE_UUID = "00000004-7238-1304-3000-000000000000";
 
 // Read persisted data directly. Editor.getPage adds display properties (including
 // created-by-ref), while getAllPages omits the journal date entirely.
 const blockPull = `[* {:block/_refs [:db/id]} {:block/_alias [:db/id]}
   {:block/_parent [:db/id]}]`;
-const pagePull = `[* {:block/tags [:db/id :db/ident]}
+const pagePull = `[* {:block/parent [:db/id :block/uuid]} {:block/tags [:db/id :db/ident]}
   {:block/refs [:db/id :db/ident]} {:block/_page ${blockPull}}
   {:block/_parent [:db/id]} {:block/_refs [:db/id]} {:block/_alias [:db/id]}]`;
 
@@ -13,6 +15,11 @@ export const JOURNAL_SCAN_QUERY = `[:find (pull ?page ${pagePull})
   :where [?page :block/journal-day]]`;
 export const JOURNAL_RECHECK_QUERY = `[:find (pull ?page ${pagePull})
   :in $ ?page :where [?page :block/journal-day]]`;
+// DB graph deletion may retain the entity and journal-day in the recycle bin.
+// Query identity and recycle state, not just absence from the journal index.
+export const JOURNAL_DELETION_QUERY = `[:find (pull ?page
+  [:db/id :block/uuid :logseq.property/deleted-at {:block/parent [:block/uuid]}])
+  :in $ ?page :where [?page :block/uuid]]`;
 
 const record = (value: unknown): value is Entity =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -82,6 +89,20 @@ const builtinPageTags = new Set(["logseq.class/Journal", "logseq.class/Page"]);
 // The tags property has ident :block/tags ("tags" after SDK normalization).
 const builtinPageRefs = new Set([...builtinPageTags, "block/tags", "tags"]);
 
+export function isInRecycleBin(page: Entity): boolean {
+  const parent = attribute(page, "block/parent");
+  return record(parent) && attribute(parent, "block/uuid") === RECYCLE_PAGE_UUID;
+}
+
+export function verifyJournalDeletion(rows: Entity[], id: number, uuid: string): boolean {
+  if (rows.length === 0) return true;
+  if (rows.length !== 1) return false;
+  const page = rows[0];
+  const deletedAt = attribute(page, "logseq.property/deleted-at");
+  return attribute(page, "db/id") === id && attribute(page, "block/uuid") === uuid &&
+    typeof deletedAt === "number" && Number.isFinite(deletedAt) && deletedAt > 0 && isInRecycleBin(page);
+}
+
 export function inspectJournalSnapshot(page: Entity, today = new Date()): Exclusion | null {
   try {
     const id = attribute(page, "db/id");
@@ -92,6 +113,7 @@ export function inspectJournalSnapshot(page: Entity, today = new Date()): Exclus
         typeof name !== "string" || !name || !/^\d{8}$/u.test(String(day))) return "unreadable";
     const localDay = today.getFullYear() * 10000 + (today.getMonth() + 1) * 100 + today.getDate();
     if (Number(day) === localDay) return "today";
+    if (attribute(page, "logseq.property/deleted-at") !== undefined || isInRecycleBin(page)) return "recycled";
     if (hasUserProperties(page)) return "properties";
     if (hasMetadataContent(page) ||
         collection(page, "block/tags").some(tag => !builtinPageTags.has(ident(tag))) ||
@@ -122,7 +144,7 @@ export function inspectJournalSnapshot(page: Entity, today = new Date()): Exclus
 }
 
 export function summarizeJournals(pages: Entity[], today = new Date()) {
-  const excluded: Record<Exclusion, number> = { today: 0, properties: 0, content: 0, references: 0, unreadable: 0 };
+  const excluded: Record<Exclusion, number> = { today: 0, recycled: 0, properties: 0, content: 0, references: 0, unreadable: 0 };
   const candidates: Entity[] = [];
   for (const page of pages) {
     const reason = inspectJournalSnapshot(page, today);

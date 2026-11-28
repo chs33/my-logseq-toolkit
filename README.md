@@ -5,12 +5,17 @@ A growing collection of tools for Logseq. Its first module is an Obsidian-style 
 ## Toolkit commands
 
 - **Open DB local graph** opens the local graph and references workspace in Logseq's right sidebar. The main page stays available for editing; the graph follows page and block navigation. Resize the native sidebar as needed, toggle references with **≡**, and close or collapse the graph using the sidebar card's controls.
-- **Toggle DB local graph** — **Ctrl+Alt+G** on Linux/Windows or **⌘+Option+G** on macOS — shows the graph, then hides the right sidebar on the next press. The graph and other sidebar cards are preserved. The shortcut also works while editing; rebind it under Logseq's keyboard shortcuts. The toolbar graph icon uses the same toggle.
-- **Toolkit: Preview empty journal pages** lists journal pages that appear empty in the local DB, with dates and exclusion counts. It never deletes or changes pages. Today's journal, content, user properties, custom tags, references, and unverifiable pages are excluded from the list. Automatic creator/editor metadata does not count as content. The former cleanup command is now preview-only: a local journal can look empty before remote notes arrive, and sync can replay an unconditional deletion after those notes arrive. Automatic cleanup must remain disabled until emptiness can also be checked during sync replay. Reload this unpacked plugin in Logseq after updating it to activate the protection.
+- **Toggle DB local graph** — **Ctrl+Alt+G** on Linux/Windows or **⌘+Option+G** on macOS — opens the graph, then closes the Local Graph card on the next press. Other sidebar cards stay open. The shortcut also works while editing; rebind it under Logseq's keyboard shortcuts. The toolbar graph icon uses the same toggle.
+- **Toolkit: Preview empty journal pages** lists journal pages that appear empty in the local DB, with dates and exclusion counts. It never deletes or changes pages. Today's journal, content, user properties, custom tags, references, and unverifiable pages are excluded from the list. Automatic creator/editor metadata does not count as content.
+- **Toolkit: Delete empty journal pages…** scans again and opens a confirmation listing the exact candidate dates. It requires a DB graph and settled sync. Only confirm after every device has synced, you have a current backup, and editing has stopped on all devices. The command rechecks each page's identity, emptiness, references, properties, today's date, and observed sync state before calling Logseq's page-deletion API. Changed or unverifiable pages are skipped; errors stop further deletion and report partial progress. It checks the result and waits for sync before reporting completion. Reload this unpacked plugin in Logseq after updating to see the new command.
+
+**Manual deletion is not guaranteed safe against concurrent or delayed remote notes.** Matching checksums cannot cover an offline device. The SDK does not provide an atomic “delete only if still empty” operation during sync replay. A deletion can therefore remove notes arriving after the local recheck. The confirmation explicitly acknowledges this risk; keep the backup. The plugin does not create a backup itself or automatically roll back a partially completed batch. Automatic/background journal cleanup remains disabled. Today's journal and unverifiable pages are never intentional deletion targets.
+
+DB graph deletion can move a journal into the recycle bin while retaining its UUID and journal date. Verification accepts either an absent entity or the same entity with a valid deletion timestamp and the recycle-bin parent. Recycled journals are excluded from future deletion candidates and counted separately in preview; retaining their journal date is not a deletion failure.
 
 The journal preview checks sync automatically before scanning. It waits up to 30 seconds for an open connection, zero pending note/asset uploads and server operations, no missing upload files, and matching local/server versions and nonempty checksums. The same state must remain stable for two seconds. The sync graph UUID must match the active graph's persisted sync identity; a graph switch aborts the command. Missing, malformed, or unreadable status blocks the scan. If sync changes during the scan, the results are discarded and the scan is repeated after sync settles, within the same deadline. A timeout shows the reason instead of a journal list.
 
-The status comes from Logseq's observed `rtc/state`, exposed by `App.getStateFromStore`; it is not a fresh server transaction barrier. It cannot include notes another offline device has not uploaded. The command therefore remains read-only, and a sync check must not be used to re-enable unconditional deletes.
+The status comes from Logseq's observed `rtc/state`, exposed by `App.getStateFromStore`; it is not a fresh server transaction barrier. It cannot include notes another offline device has not uploaded. Preview remains read-only; the separate manual deletion command requires an explicit risk confirmation and must not be treated as sync-safe automatic cleanup.
 
 ## V1 behavior
 
@@ -38,7 +43,15 @@ npm run build
 
 In Logseq, enable Developer mode, choose **Load unpacked plugin**, and select this directory. Use the graph icon in the toolbar or run a toolkit command from the command palette.
 
-After updating, rebuild and reload this unpacked plugin to activate the sidebar view. You can also add **Local Graph** from the right sidebar's plugin menu. This uses Logseq's experimental `registerSidebarRenderer` API because the stable SDK does not offer custom sidebar panels; it requires a recent Logseq DB build with support for opening registered renderers through `Editor.openInRightSidebar`.
+After updating, rebuild and reload this unpacked plugin to activate the sidebar view. You can also add **Local Graph** from the right sidebar's plugin menu. This uses Logseq's experimental `registerSidebarRenderer` API because the stable SDK does not offer custom sidebar panels; it requires a recent Logseq DB build with support for opening registered renderers through `Editor.openInRightSidebar`. If host access is unavailable, the toolbar and commands open the same graph in a separate plugin window instead. Close that window with **×** or **Escape**.
+
+## Install from GitHub Releases
+
+In Logseq's command palette, run **Install plugin from GitHub release** and enter `https://github.com/chs33/my-logseq-toolkit`. Leave **Theme** unchecked. **Enable Effect to use the native right sidebar**: the sidebar renderer needs access to Logseq's host React runtime. Logseq's GitHub installer saves the checkbox value over the release's package setting, so this selection is required even though `package.json` declares `effect: true`.
+
+If Effect is unchecked, the plugin uses a graph window instead. Versions before this fix stop during startup with Effect unchecked, so neither the toolbar nor the commands appear. For an existing installation of that version, reinstall from GitHub with **Effect checked**, then reload Logseq. Disable or remove any unpacked copy first so only one copy of the toolkit is active.
+
+Use the graph toolbar icon or the **Open DB local graph** / **Toggle DB local graph** commands. If the commands work but the icon is hidden, pin the toolkit's graph item from Logseq's toolbar menu. Enable automatic update checks from the Plugins page's **⋮** menu to receive future releases through Logseq.
 
 ## Automatic releases
 

@@ -13,7 +13,25 @@ type HostReact = {
 
 export async function registerGraphSidebar() {
   const hostReact = logseq.Experiments.React as HostReact;
-  const roots = new Set<Root>();
+  if (!hostReact?.createElement || !hostReact.useEffect || !hostReact.useRef) {
+    throw new Error("Logseq's sidebar React runtime is unavailable");
+  }
+  const roots = new Map<Root, HTMLDivElement>();
+
+  function close() {
+    // The SDK has no per-card close API. Use this card's native Close control
+    // (the final header action) so Logseq removes it and unmounts our renderer.
+    for (const container of roots.values()) {
+      const card = container.closest(".sidebar-item");
+      const actions = card?.querySelectorAll<HTMLButtonElement>(".sidebar-item-header .item-actions button");
+      const closeButton = actions?.item(actions.length - 1);
+      if (closeButton) {
+        closeButton.click();
+        return;
+      }
+    }
+    void logseq.UI.showMsg("Couldn’t find the Local Graph card’s Close button. Close it using the card header.", "warning");
+  }
 
   function SidebarGraph() {
     const container = hostReact.useRef<HTMLDivElement>(null);
@@ -28,8 +46,8 @@ export async function registerGraphSidebar() {
       mount.id = "app";
       shadow.replaceChildren(style, mount);
       const root = createRoot(mount);
-      roots.add(root);
-      root.render(<StrictMode><App /></StrictMode>);
+      roots.set(root, container.current);
+      root.render(<StrictMode><App onClose={close} /></StrictMode>);
       return () => {
         if (roots.delete(root)) root.unmount();
         shadow.replaceChildren();
@@ -49,19 +67,20 @@ export async function registerGraphSidebar() {
   });
 
   return {
+    mode: "sidebar" as const,
     open: () => logseq.Editor.openInRightSidebar(`_sidebar.${SIDEBAR_KEY}`),
     toggle: async () => {
       const sidebarVisible = await logseq.App.getStateFromStore<boolean>("ui/sidebar-open?");
       // Read the host state so native sidebar controls and manual card closure
-      // stay in sync with the shortcut. Hiding preserves the graph and other cards.
+      // stay in sync with the shortcut.
       if (sidebarVisible && roots.size > 0) {
-        logseq.App.setRightSidebarVisible(false);
+        close();
       } else {
         logseq.Editor.openInRightSidebar(`_sidebar.${SIDEBAR_KEY}`);
       }
     },
     dispose: () => {
-      for (const root of roots) root.unmount();
+      for (const root of roots.keys()) root.unmount();
       roots.clear();
     }
   };
