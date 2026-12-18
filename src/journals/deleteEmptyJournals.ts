@@ -2,7 +2,7 @@ import { cancelJournalDeletion, confirmJournalDeletion } from "./deleteConfirmat
 import { beginJournalOperation, endJournalOperation } from "./journalOperation";
 import { attribute, inspectJournalSnapshot, JOURNAL_DELETION_QUERY, JOURNAL_RECHECK_QUERY, JOURNAL_SCAN_QUERY,
   parseJournalRows, summarizeJournals, verifyJournalDeletion, type Entity } from "./journalSnapshot";
-import { GRAPH_UUID_QUERY, inspectSyncState, readAfterSync, SyncGuardError } from "./syncGuard";
+import { CHECKSUM_MISMATCH_WARNING, GRAPH_UUID_QUERY, inspectSyncState, readAfterSync, SyncGuardError } from "./syncGuard";
 
 let cancelActive: (() => void) | undefined;
 
@@ -42,18 +42,19 @@ export async function deleteEmptyJournalPages(): Promise<void> {
         throw new SyncGuardError("The graph changed. Start deletion again.");
       }
     }
-    async function checkedRead(query: string, id?: number): Promise<{ pages: Entity[]; fingerprint: string }> {
+    async function checkedRead(query: string, id?: number): Promise<{ pages: Entity[]; fingerprint: string; checksumMismatch: boolean }> {
       return readAfterSync(async () => {
         await assertGraph();
         const before = inspectSyncState(await logseq.App.getStateFromStore("rtc/state"), uuid);
         if (!before.ready) throw new SyncGuardError(before.reason);
         const rows = await logseq.DB.datascriptQuery(query, ...(id === undefined ? [] : [id]));
         await assertGraph();
-        return { pages: parseJournalRows(rows), fingerprint: before.fingerprint };
+        return { pages: parseJournalRows(rows), fingerprint: before.fingerprint, checksumMismatch: before.checksumMismatch };
       });
     }
     await logseq.UI.showMsg("Checking sync and scanning journals before deletion…", "info");
-    const { candidates } = summarizeJournals((await checkedRead(JOURNAL_SCAN_QUERY)).pages);
+    const scan = await checkedRead(JOURNAL_SCAN_QUERY);
+    const { candidates } = summarizeJournals(scan.pages);
     if (!candidates.length) {
       await logseq.UI.showMsg("No eligible empty journal pages found. Nothing deleted.", "info");
       return;
@@ -68,12 +69,15 @@ export async function deleteEmptyJournalPages(): Promise<void> {
     }));
     if (new Set(targets.map(page => page.uuid)).size !== targets.length ||
         new Set(targets.map(page => page.name)).size !== targets.length) throw new Error("Ambiguous journal identities.");
-    if (!await confirmJournalDeletion(targets.map(page => page.label))) {
+    if (!await confirmJournalDeletion(targets.map(page => page.label), scan.checksumMismatch)) {
       await logseq.UI.showMsg("Journal deletion cancelled. Nothing deleted.", "info");
       return;
     }
     for (const target of targets) {
       const snapshot = await checkedRead(JOURNAL_RECHECK_QUERY, target.id);
+      if (snapshot.checksumMismatch && !scan.checksumMismatch) {
+        throw new SyncGuardError("A checksum mismatch appeared after confirmation. Run deletion again to review the warning.");
+      }
       const rows = snapshot.pages;
       const page = rows[0];
       if (rows.length !== 1 || !page || inspectJournalSnapshot(page) !== null ||
@@ -109,9 +113,10 @@ export async function deleteEmptyJournalPages(): Promise<void> {
       }
     }
     // Wait for the last deletion as well; never claim that synchronization finished early.
-    await readAfterSync(async () => { await assertGraph(); return true; });
+    const finalState = await readAfterSync(async state => { await assertGraph(); return state; });
     await logseq.UI.showMsg(`Deleted ${deleted} journal pages; skipped ${skipped} changed or unverifiable pages. ` +
-      "Today's journal was excluded. Sync is currently settled; keep your backup.", "success", { timeout: 20000 });
+      "Today's journal was excluded. " + (finalState.checksumMismatch ? CHECKSUM_MISMATCH_WARNING :
+        "Sync is currently settled; keep your backup."), finalState.checksumMismatch ? "warning" : "success", { timeout: 20000 });
   } catch (error) {
     console.error("Journal deletion stopped", error);
     const reason = error instanceof Error ? error.message : "Unexpected error.";

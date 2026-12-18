@@ -38,6 +38,15 @@ async function finishPreview() {
 }
 
 describe("read-only empty journal preview", () => {
+  it("previews a stable checksum mismatch with a warning and never writes", async () => {
+    const { App, deletePage, showMsg } = setup();
+    App.getStateFromStore.mockResolvedValue(syncedState({ remoteChecksum: "mismatch" }));
+    await finishPreview();
+    expect(deletePage).not.toHaveBeenCalled();
+    expect(showMsg).toHaveBeenCalledWith(expect.stringContaining("2026_11_04"), "warning", expect.any(Object));
+    expect(showMsg).toHaveBeenCalledWith(expect.stringContaining("graph consistency is unverified"), "warning", expect.any(Object));
+    expect(showMsg.mock.calls.some(call => String(call[0]).includes("matching local/server versions and checksums"))).toBe(false);
+  });
   it("previews locally empty journals without issuing a deletion, even if confirmation would succeed", async () => {
     const { query, deletePage, showMsg, confirm } = setup();
     await finishPreview();
@@ -119,11 +128,11 @@ describe("read-only empty journal preview", () => {
     const { App, journalQuery, showMsg, deletePage } = setup();
     App.getStateFromStore.mockResolvedValue(syncedState({ pendingServerOpsCount: 1 }));
     const blocked = previewEmptyJournalPages();
-    await vi.advanceTimersByTimeAsync(30000);
+    await vi.advanceTimersByTimeAsync(10000);
     await blocked;
     expect(journalQuery).not.toHaveBeenCalled();
     expect(showMsg).toHaveBeenCalledWith(
-      expect.stringContaining("Sync did not settle within 30 seconds"), "warning", expect.any(Object)
+      expect.stringContaining("Sync did not settle within 10 seconds"), "warning", expect.any(Object)
     );
     App.getStateFromStore.mockResolvedValue(syncedState());
     await finishPreview();

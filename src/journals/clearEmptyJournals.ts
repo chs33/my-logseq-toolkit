@@ -4,7 +4,7 @@ import {
   parseJournalRows,
   summarizeJournals
 } from "./journalSnapshot";
-import { readAfterSync, SyncGuardError } from "./syncGuard";
+import { CHECKSUM_MISMATCH_WARNING, readAfterSync, SyncGuardError } from "./syncGuard";
 import { beginJournalOperation, endJournalOperation } from "./journalOperation";
 
 export async function previewEmptyJournalPages(): Promise<void> {
@@ -15,7 +15,9 @@ export async function previewEmptyJournalPages(): Promise<void> {
 
   try {
     await logseq.UI.showMsg("Checking sync before scanning journals…", "info", { timeout: 3000 });
-    const rows = await readAfterSync(() => logseq.DB.datascriptQuery(JOURNAL_SCAN_QUERY));
+    const { rows, checksumMismatch } = await readAfterSync(async state => ({
+      rows: await logseq.DB.datascriptQuery(JOURNAL_SCAN_QUERY), checksumMismatch: state.checksumMismatch
+    }));
     const pages = parseJournalRows(rows);
     const { candidates, excluded, journals } = summarizeJournals(pages);
     const breakdown = `Checked ${journals} journals: ${candidates.length} appear empty locally; ` +
@@ -28,10 +30,11 @@ export async function previewEmptyJournalPages(): Promise<void> {
     await logseq.UI.showMsg(
       "Preview only: no journal pages were deleted.\n\n" + breakdown +
       (dates ? `\n\n${dates}${candidates.length > 10 ? ", …" : ""}` : "") +
-      "\n\nSync status was stable with empty queues and matching local/server versions and checksums. " +
+      "\n\n" + (checksumMismatch ? CHECKSUM_MISMATCH_WARNING :
+        "Sync status was stable with empty queues and matching local/server versions and checksums.") + " " +
       "Notes on an offline device may still arrive later. Automatic deletion is disabled. " +
       "For manual deletion, run Toolkit: Delete empty journal pages… only after every device has synced and a backup is ready.",
-      excluded.unreadable ? "warning" : "info",
+      excluded.unreadable || checksumMismatch ? "warning" : "info",
       { timeout: 20000 }
     );
   } catch (error) {

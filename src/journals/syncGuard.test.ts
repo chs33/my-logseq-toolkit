@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { graphInfo, graphUuid, syncedState } from "./journalFixtures";
+import { graphInfo, graphUuid, syncedState, syncedStateV2 } from "./journalFixtures";
 import { GRAPH_UUID_QUERY, inspectSyncState, readAfterSync, SyncGuardError } from "./syncGuard";
 
 beforeEach(() => {
@@ -19,6 +19,26 @@ function setup() {
 }
 
 describe("observed sync readiness", () => {
+  it("accepts Logseq 2.0.1 without the retired missing-upload diagnostics", () => {
+    const state = syncedStateV2();
+    expect(inspectSyncState(state, graphUuid).ready).toBe(true);
+    const keywordState = Object.fromEntries(Object.entries(state).map(([key, value]) => [
+      `:${key.replace(/[A-Z]/gu, letter => `-${letter.toLowerCase()}`)}`, value
+    ]));
+    expect(inspectSyncState(keywordState, graphUuid).ready).toBe(true);
+  });
+
+  it.each([
+    { pendingAssetOpsCount: 1 }, { pendingAssetOpsCount: undefined },
+    { unpushedBlockUpdateCount: 1 }, { pendingServerOpsCount: 1 },
+    { remoteChecksum: undefined },
+    { missingAssetUploadFiles: [] }, { missingAssetUploadFilesCount: 0 },
+    { missingAssetUploadFiles: null, missingAssetUploadFilesCount: null },
+    { missingAssetUploadFiles: undefined, missingAssetUploadFilesCount: undefined }
+  ])("still rejects pending, incomplete, or malformed v2 state: %j", extra => {
+    expect(inspectSyncState(syncedStateV2(extra), graphUuid).ready).toBe(false);
+  });
+
   it("accepts the SDK camel-case shape and raw keyword-shaped state", () => {
     expect(inspectSyncState(syncedState(), graphUuid).ready).toBe(true);
     expect(inspectSyncState({
@@ -35,7 +55,7 @@ describe("observed sync readiness", () => {
     { unpushedBlockUpdateCount: 1 }, { pendingServerOpsCount: 1 },
     { pendingAssetOpsCount: 1 }, { missingAssetUploadFilesCount: 1 },
     { missingAssetUploadFiles: ["missing.png"] }, { localTx: 1 },
-    { localChecksum: "different" }, { localChecksum: "" }, { remoteChecksum: undefined },
+    { localChecksum: "" }, { remoteChecksum: undefined },
     { graphUuid: "00000000-0000-0000-0000-000000000000" }, { graphUuid: undefined },
     { lastError: { message: "sync failed" } }, { pendingServerOpsCount: undefined },
     { pendingAssetOpsCount: "0" }, { unpushedBlockUpdateCount: -1 }, { localTx: NaN },
@@ -105,16 +125,30 @@ describe("automatic sync wait and scan", () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 
-  it("blocks even with empty queues when checksums differ", async () => {
+  it("allows a stable checksum mismatch and passes the diagnostic to the reader", async () => {
     const { getStateFromStore } = setup();
     getStateFromStore.mockResolvedValue(syncedState({ remoteChecksum: "different" }));
-    const read = vi.fn();
-    const outcome = readAfterSync(read, { timeoutMs: 1000 }).catch(error => error);
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(await outcome).toBeInstanceOf(SyncGuardError);
-    expect(await outcome).toMatchObject({ message: expect.stringContaining("checksums do not match") });
-    expect(read).not.toHaveBeenCalled();
+    const read = vi.fn().mockResolvedValue("rows");
+    const outcome = readAfterSync(read);
+    await vi.advanceTimersByTimeAsync(2000);
+    await expect(outcome).resolves.toBe("rows");
+    expect(read).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ checksumMismatch: true }));
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("discards a scan when only the remote checksum changes", async () => {
+    const { getStateFromStore } = setup();
+    getStateFromStore.mockResolvedValue(syncedState({ remoteChecksum: "first" }));
+    const read = vi.fn().mockImplementationOnce(async () => {
+      getStateFromStore.mockResolvedValue(syncedState({ remoteChecksum: "second" }));
+      return "stale rows";
+    }).mockResolvedValue("fresh rows");
+    const outcome = readAfterSync(read);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(read).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(2500);
+    await expect(outcome).resolves.toBe("fresh rows");
+    expect(read).toHaveBeenCalledTimes(2);
   });
 
   it("blocks unavailable sync state rather than treating it as idle", async () => {

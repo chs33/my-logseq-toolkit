@@ -3,7 +3,7 @@ import { cancelActiveJournalDeletion, deleteEmptyJournalPages } from "./deleteEm
 import { confirmJournalDeletion } from "./deleteConfirmation";
 import { JOURNAL_DELETION_QUERY, JOURNAL_RECHECK_QUERY, JOURNAL_SCAN_QUERY, RECYCLE_PAGE_UUID } from "./journalSnapshot";
 import { GRAPH_UUID_QUERY } from "./syncGuard";
-import { emptyJournal, graphInfo, graphUuid, sdkQueryShape, syncedState, today } from "./journalFixtures";
+import { emptyJournal, graphInfo, graphUuid, sdkQueryShape, syncedState, syncedStateV2, today } from "./journalFixtures";
 
 vi.mock("./deleteConfirmation", () => ({ confirmJournalDeletion: vi.fn(), cancelJournalDeletion: vi.fn() }));
 beforeEach(() => {
@@ -49,10 +49,19 @@ async function run() {
 }
 
 describe("manual journal deletion", () => {
+  it("completes confirmation, rechecks and final sync wait with Logseq 2.0.1 status", async () => {
+    const { App, deletePage, showMsg } = setup();
+    App.getStateFromStore.mockResolvedValue(syncedStateV2());
+    await run();
+    expect(confirmJournalDeletion).toHaveBeenCalledWith(["2026_11_04"], false);
+    expect(deletePage).toHaveBeenCalledExactlyOnceWith("nov 4th, 2026");
+    expect(showMsg).toHaveBeenCalledWith(expect.stringContaining("Deleted 1 journal pages"), "success", expect.any(Object));
+  });
+
   it("confirms exact dates, rechecks, deletes by verified name, verifies absence and waits for sync", async () => {
     const { deletePage, recheck, showMsg, off } = setup();
     await run();
-    expect(confirmJournalDeletion).toHaveBeenCalledWith(["2026_11_04"]);
+    expect(confirmJournalDeletion).toHaveBeenCalledWith(["2026_11_04"], false);
     expect(recheck).toHaveBeenCalledTimes(2);
     expect(deletePage).toHaveBeenCalledExactlyOnceWith("nov 4th, 2026");
     expect(showMsg).toHaveBeenCalledWith(expect.stringContaining("Deleted 1 journal pages"), "success", expect.any(Object));
@@ -165,9 +174,50 @@ describe("manual journal deletion", () => {
     expect(deletePage).toHaveBeenCalledOnce();
     expect(showMsg).toHaveBeenCalledWith(expect.stringContaining("could not be verified"), "warning", expect.any(Object));
   });
-  it("blocks while sync is mismatched", async () => {
+  it("discloses a stable checksum mismatch before deletion and in the completion message", async () => {
+    const { App, deletePage, showMsg } = setup();
+    App.getStateFromStore.mockResolvedValue(syncedState({ remoteChecksum: "mismatch" }));
+    await run();
+    expect(confirmJournalDeletion).toHaveBeenCalledWith(["2026_11_04"], true);
+    expect(deletePage).toHaveBeenCalledExactlyOnceWith("nov 4th, 2026");
+    expect(showMsg).toHaveBeenCalledWith(expect.stringContaining("Deleted 1 journal pages"), "warning", expect.any(Object));
+    expect(showMsg).toHaveBeenCalledWith(expect.stringContaining("graph consistency is unverified"), "warning", expect.any(Object));
+  });
+  it("does not delete if the checksum warning is cancelled", async () => {
     const { App, deletePage } = setup();
     App.getStateFromStore.mockResolvedValue(syncedState({ remoteChecksum: "mismatch" }));
+    vi.mocked(confirmJournalDeletion).mockResolvedValue(false);
+    await run();
+    expect(confirmJournalDeletion).toHaveBeenCalledWith(["2026_11_04"], true);
+    expect(deletePage).not.toHaveBeenCalled();
+  });
+  it("requires a new confirmation if a mismatch first appears after approval", async () => {
+    const { App, deletePage, showMsg } = setup();
+    vi.mocked(confirmJournalDeletion).mockImplementation(async () => {
+      App.getStateFromStore.mockResolvedValue(syncedState({ remoteChecksum: "mismatch" }));
+      return true;
+    });
+    await run();
+    expect(deletePage).not.toHaveBeenCalled();
+    expect(showMsg).toHaveBeenCalledWith(expect.stringContaining("mismatch appeared after confirmation"), "warning", expect.any(Object));
+  });
+  it("stops if only the remote checksum changes after the last page recheck", async () => {
+    const { App, getPage, deletePage } = setup();
+    App.getStateFromStore.mockResolvedValue(syncedState({ remoteChecksum: "first" }));
+    getPage.mockImplementation(async () => {
+      App.getStateFromStore.mockResolvedValue(syncedState({ remoteChecksum: "second" }));
+      return { id: 15416, uuid: emptyJournal()["block/uuid"] };
+    });
+    await run();
+    expect(deletePage).not.toHaveBeenCalled();
+  });
+  it.each([
+    { remoteTx: 18050 }, { unpushedBlockUpdateCount: 1 },
+    { pendingServerOpsCount: 1 }, { pendingAssetOpsCount: 1 },
+    { rtcLock: false }, { remoteChecksum: undefined }
+  ])("still blocks unsafe sync state despite a checksum mismatch: %j", async extra => {
+    const { App, deletePage } = setup();
+    App.getStateFromStore.mockResolvedValue(syncedState({ remoteChecksum: "mismatch", ...extra }));
     await run();
     expect(confirmJournalDeletion).not.toHaveBeenCalled();
     expect(deletePage).not.toHaveBeenCalled();

@@ -5,8 +5,10 @@ export const GRAPH_UUID_QUERY = `[:find ?uuid .
 
 export class SyncGuardError extends Error {}
 
-type ReadyState = { ready: true; fingerprint: string };
+type ReadyState = { ready: true; fingerprint: string; checksumMismatch: boolean };
 type WaitingState = { ready: false; reason: string };
+
+export const CHECKSUM_MISMATCH_WARNING = "Local and server checksums differ. Sync queues are empty and version numbers match, but graph consistency is unverified.";
 
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -17,6 +19,10 @@ function field(value: unknown, camel: string, kebab: string): unknown {
     if (Object.hasOwn(value, key)) return value[key];
   }
   return undefined;
+}
+
+function hasField(value: Record<string, unknown>, camel: string, kebab: string): boolean {
+  return [camel, kebab, `:${kebab}`].some(key => Object.hasOwn(value, key));
 }
 
 function graphUuid(value: unknown): string | undefined {
@@ -42,15 +48,24 @@ export function inspectSyncState(raw: unknown, expectedGraphUuid: string): Ready
   const queues = [
     field(raw, "unpushedBlockUpdateCount", "unpushed-block-update-count"),
     field(raw, "pendingServerOpsCount", "pending-server-ops-count"),
-    field(raw, "pendingAssetOpsCount", "pending-asset-ops-count"),
-    field(raw, "missingAssetUploadFilesCount", "missing-asset-upload-files-count")
+    field(raw, "pendingAssetOpsCount", "pending-asset-ops-count")
   ];
   if (queues.some(value => typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)) {
     return waiting("Sync queue counts could not be verified.");
   }
-  const missing = field(raw, "missingAssetUploadFiles", "missing-asset-upload-files");
-  if (!Array.isArray(missing)) return waiting("Asset sync status could not be verified.");
-  if (queues.some(value => value !== 0) || missing.length > 0) {
+  // Logseq 2.0.1 no longer publishes the missing-upload diagnostics. Its
+  // pending asset count above is still mandatory. When either legacy field
+  // exists, require both to be valid and empty; never ignore a reported issue.
+  if (hasField(raw, "missingAssetUploadFiles", "missing-asset-upload-files") ||
+      hasField(raw, "missingAssetUploadFilesCount", "missing-asset-upload-files-count")) {
+    const missing = field(raw, "missingAssetUploadFiles", "missing-asset-upload-files");
+    const count = field(raw, "missingAssetUploadFilesCount", "missing-asset-upload-files-count");
+    if (!Array.isArray(missing) || typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) {
+      return waiting("Asset sync status could not be verified.");
+    }
+    if (count !== 0 || missing.length > 0) return waiting("Notes or assets are still waiting to sync.");
+  }
+  if (queues.some(value => value !== 0)) {
     return waiting("Notes or assets are still waiting to sync.");
   }
 
@@ -67,8 +82,11 @@ export function inspectSyncState(raw: unknown, expectedGraphUuid: string): Ready
       typeof remoteChecksum !== "string" || !remoteChecksum.trim()) {
     return waiting("Local and server checksums could not be verified.");
   }
-  if (localChecksum !== remoteChecksum) return waiting("Local and server checksums do not match.");
-  return { ready: true, fingerprint: JSON.stringify([expected, localTx, localChecksum]) };
+  // Checksums are a consistency diagnostic, not a pending-operation count.
+  // Keep both in the fingerprint so even a remote-only change restarts the
+  // stability window. Manual deletion must disclose a mismatch before approval.
+  return { ready: true, checksumMismatch: localChecksum !== remoteChecksum,
+    fingerprint: JSON.stringify([expected, localTx, localChecksum, remoteChecksum]) };
 }
 
 interface SyncWaitOptions {
@@ -80,8 +98,8 @@ interface SyncWaitOptions {
 // The same deadline bounds SDK calls, polling, and reads that need to be retried.
 // The read must be non-mutating: a changed sync state causes its result to be
 // discarded and read again after sync settles.
-export async function readAfterSync<T>(read: () => Promise<T>, options: SyncWaitOptions = {}): Promise<T> {
-  const timeoutMs = options.timeoutMs ?? 30000;
+export async function readAfterSync<T>(read: (state: ReadyState) => Promise<T>, options: SyncWaitOptions = {}): Promise<T> {
+  const timeoutMs = options.timeoutMs ?? 10000;
   const pollMs = options.pollMs ?? 500;
   const stableMs = options.stableMs ?? 2000;
   const deadline = performance.now() + timeoutMs;
@@ -149,7 +167,7 @@ export async function readAfterSync<T>(read: () => Promise<T>, options: SyncWait
       reason = "Waiting for sync to remain stable.";
       if (performance.now() - stable.since >= stableMs) {
         reason = "The journal scan did not finish with a stable sync state.";
-        const result = await bounded(read);
+        const result = await bounded(() => read(state));
         const after = await sample();
         if (after.ready && after.fingerprint === stable.fingerprint) return result;
         reason = after.ready ? "Sync changed while the journal pages were being read." : after.reason;

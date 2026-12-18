@@ -1,3 +1,5 @@
+import { CHECKSUM_MISMATCH_WARNING } from "./syncGuard";
+
 const key = "toolkit-confirm-empty-journal-deletion";
 let finish: ((confirmed: boolean) => void) | undefined;
 let requestId = 0;
@@ -19,7 +21,7 @@ export function registerJournalDeletionConfirmation(): void {
   });
 }
 
-export function confirmJournalDeletion(dates: string[]): Promise<boolean> {
+export function confirmJournalDeletion(dates: string[], checksumMismatch = false): Promise<boolean> {
   cancelJournalDeletion();
   const id = ++requestId;
   return new Promise((resolve, reject) => {
@@ -40,6 +42,7 @@ export function confirmJournalDeletion(dates: string[]): Promise<boolean> {
             <h2 id="toolkit-delete-title">Delete ${dates.length} locally empty journal pages?</h2>
             <p>Today's journal is excluded. Each page will be checked again before deletion.</p>
             <ul style="max-height:25vh;overflow:auto">${dates.map(date => `<li>${escapeHtml(date)}</li>`).join("")}</ul>
+            ${checksumMismatch ? `<p role="status"><strong>Checksum warning:</strong> ${CHECKSUM_MISMATCH_WARNING} Choosing Delete continues despite this mismatch.</p>` : ""}
             <p><strong>Sync every device and make a backup first.</strong> Do not edit this graph on any device during deletion.</p>
             <p>Matching checksums cannot detect notes still on an offline device. These deletions sync to other devices and could remove notes that arrive later. This is not an atomic, sync-safe cleanup.</p>
             <p>By choosing Delete, I confirm that all devices have synced, I have a backup, and I accept this risk.</p>

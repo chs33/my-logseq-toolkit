@@ -29,6 +29,15 @@ it("cancels without approving", async () => {
   model.toolkitCancelJournalDeletion();
   await expect(result).resolves.toBe(false);
 });
+it("shows a checksum warning and explains that approval continues despite it", async () => {
+  const result = confirmJournalDeletion(['2026_11_04'], true);
+  const html = provideUI.mock.calls.at(-1)![0].template;
+  expect(html).toContain('Checksum warning:');
+  expect(html).toContain('graph consistency is unverified');
+  expect(html).toContain('Choosing Delete continues despite this mismatch');
+  model.toolkitCancelJournalDeletion();
+  await expect(result).resolves.toBe(false);
+});
 it("expires without a deletion decision", async () => {
   const result = confirmJournalDeletion(['2026_11_04']);
   await vi.advanceTimersByTimeAsync(300000);

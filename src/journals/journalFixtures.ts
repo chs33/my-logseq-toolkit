@@ -20,6 +20,15 @@ export const syncedState = (extra: Entity = {}): Entity => ({
   remoteChecksum: "0123456789abcdef",
   ...extra
 });
+
+// Logseq 2.0.1's rtc-state-payload retains pendingAssetOpsCount but no longer
+// publishes either missing-asset-upload-files field (verified in its worker).
+export function syncedStateV2(extra: Entity = {}): Entity {
+  const state = syncedState();
+  delete state.missingAssetUploadFilesCount;
+  delete state.missingAssetUploadFiles;
+  return { ...state, ...extra };
+}
 // Persisted fields of the empty Nov 4 journal, including Logseq's own metadata.
 export const emptyJournal = (extra: Entity = {}): Entity => ({
   "db/id": 15416,
