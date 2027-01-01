@@ -4,6 +4,7 @@ import { previewEmptyJournalPages } from "./journals/clearEmptyJournals";
 import { cancelActiveJournalDeletion, deleteEmptyJournalPages } from "./journals/deleteEmptyJournals";
 import { registerJournalDeletionConfirmation } from "./journals/deleteConfirmation";
 import { suggestionStore } from "./suggestions/store";
+import { registerEditorFocus } from "./ui/editorFocus";
 import { registerGraphView } from "./ui/graphView";
 
 async function main() {
@@ -22,7 +23,7 @@ async function main() {
   logseq.App.registerUIItem("toolbar", {
     key: "db-local-graph-toolbar",
     template: `
-      <a class="button" data-on-click="toggleDbLocalGraph" title="Toggle DB local graph${graphView.mode === "sidebar" ? " in right sidebar" : ""} (Ctrl+Alt+G / ⌘+Option+G)" aria-label="Toggle DB local graph">
+      <a class="button" data-on-click="toggleDbLocalGraph" title="Toggle DB local graph pane (Ctrl+Alt+G / ⌘+Option+G)" aria-label="Toggle DB local graph">
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
           <path d="M4 5.5 9 2l5 3.5M4 5.5l1 7L9 16m5-10.5-1 7L9 16M4 5.5l9 7M14 5.5l-9 7" stroke="currentColor" stroke-width="1.4"/>
           <circle cx="4" cy="5.5" r="1.7" fill="currentColor"/><circle cx="14" cy="5.5" r="1.7" fill="currentColor"/><circle cx="9" cy="2" r="1.7" fill="currentColor"/><circle cx="5" cy="12.5" r="1.7" fill="currentColor"/><circle cx="13" cy="12.5" r="1.7" fill="currentColor"/><circle cx="9" cy="16" r="1.7" fill="currentColor"/>
@@ -45,6 +46,8 @@ async function main() {
     graphView.toggle
   );
   if (typeof unregisterGraphToggle === "function") unregisterCommands.push(unregisterGraphToggle);
+
+  unregisterCommands.push(registerEditorFocus());
 
   const unregisterJournalCleanup = logseq.App.registerCommandPalette(
     {

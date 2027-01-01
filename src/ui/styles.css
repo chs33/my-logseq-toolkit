@@ -17,6 +17,23 @@
 :host, #app { width: 100%; height: 100%; margin: 0; color: var(--lg-text); }
 button { font: inherit; }
 
+.lg-docked-content { box-sizing: border-box; padding-left: 6px; }
+.lg-docked-content .lg-shell { border-radius: 0; border: 0; }
+.lg-resize-handle {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 6px;
+  z-index: 20;
+  cursor: col-resize;
+  touch-action: none;
+  background: #26272d;
+  border-right: 1px solid rgba(255, 255, 255, 0.09);
+}
+.lg-resize-handle:hover, .lg-resize-handle:focus-visible, .lg-resize-handle.is-resizing {
+  background: #7e8ed9;
+  outline: none;
+}
+
 .lg-workspace {
   width: 100%;
   height: 100%;

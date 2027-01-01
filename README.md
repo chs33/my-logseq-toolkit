@@ -4,8 +4,25 @@ A growing collection of tools for Logseq. Its first module is an Obsidian-style 
 
 ## Toolkit commands
 
-- **Open DB local graph** opens the local graph and references workspace in Logseq's right sidebar. The main page stays available for editing; the graph follows page and block navigation. Resize the native sidebar as needed, toggle references with **≡**, and close or collapse the graph using the sidebar card's controls.
-- **Toggle DB local graph** — **Ctrl+Alt+G** on Linux/Windows or **⌘+Option+G** on macOS — opens the graph, then closes the Local Graph card on the next press. Other sidebar cards stay open. The shortcut also works while editing; rebind it under Logseq's keyboard shortcuts. The toolbar graph icon uses the same toggle.
+### Move between editors
+
+| Command | Linux / Windows | macOS |
+| --- | --- | --- |
+| **Toolkit: Focus right sidebar** | **Alt+Shift+L** | **Option+Shift+L** |
+| **Toolkit: Focus main editor** | **Alt+Shift+H** | **Option+Shift+H** |
+
+**Focus right sidebar** opens Logseq's native sidebar if needed and returns to the last block you edited there. The sidebar keeps its place when you navigate to another page in the main editor. It skips collapsed cards.
+
+**Focus main editor** leaves the sidebar open and returns to the last main block you edited on the current page.
+
+Each pane remembers its own cursor position or text selection, even if you switch panes with the mouse. Positions stay in memory until you switch graphs or reload the plugin. If the previous block is unavailable, the command places the cursor at the end of the first visible editable block. If no block is available, it shows a hint.
+
+To change either shortcut, press **Esc**, then **G** followed by **S**. Search for **Focus main editor** or **Focus right sidebar** and select the command. Press **Backspace** to remove a binding, then press your new shortcut. On Linux and Windows, **Alt+L** already clears a block while editing.
+
+### Graph and journal commands
+
+- **Open DB local graph** opens a full-height local graph pane beside the main page, inspired by [OutlineCanvas](https://github.com/hdansou/logseq-outline-canvas/blob/main/docs/logseq-canvas.png). The editor resizes to make room, and the graph follows page and block navigation. Logseq's native right sidebar remains independent and opens alongside it. Drag the pane's left divider to resize (25–70% of the window; remembered across sessions), double-click it to reset to half-width, or focus it and use the arrow keys. Toggle references with **≡** and close the pane with **×** or **Escape** while focused in the graph.
+- **Toggle DB local graph** — **Ctrl+Alt+G** on Linux/Windows or **⌘+Option+G** on macOS — opens the graph pane, then closes it on the next press and restores the editor width. Other sidebar cards stay open. The shortcut also works while editing; rebind it under Logseq's keyboard shortcuts. The toolbar graph icon uses the same toggle.
 - **Toolkit: Preview empty journal pages** lists journal pages that appear empty in the local DB, with dates and exclusion counts. It never deletes or changes pages. Today's journal, content, user properties, custom tags, references, and unverifiable pages are excluded from the list. Automatic creator/editor metadata does not count as content.
 - **Toolkit: Delete empty journal pages…** scans again and opens a confirmation listing the exact candidate dates. It requires a DB graph, an open sync connection, empty queues, and matching local/server version numbers. A stable checksum mismatch is disclosed in the confirmation and can be accepted for manual cleanup. Only confirm after every device has synced, you have a current backup, and editing has stopped on all devices. The command rechecks each page's identity, emptiness, references, properties, today's date, and observed sync state before calling Logseq's page-deletion API. Changed or unverifiable pages are skipped; errors stop further deletion and report partial progress. It checks the result and waits for sync queues to empty before reporting completion, retaining a warning if checksums still differ. Reload this unpacked plugin in Logseq after updating to see the new command.
 
@@ -45,13 +62,13 @@ npm run build
 
 In Logseq, enable Developer mode, choose **Load unpacked plugin**, and select this directory. Use the graph icon in the toolbar or run a toolkit command from the command palette.
 
-After updating, rebuild and reload this unpacked plugin to activate the sidebar view. You can also add **Local Graph** from the right sidebar's plugin menu. This uses Logseq's experimental `registerSidebarRenderer` API because the stable SDK does not offer custom sidebar panels; it requires a recent Logseq DB build with support for opening registered renderers through `Editor.openInRightSidebar`. If host access is unavailable, the toolbar and commands open the same graph in a separate plugin window instead. Close that window with **×** or **Escape**.
+Both editor focus commands need access to Logseq's window to distinguish two views of the same block. Enable **Effect** for this plugin if your installation isolates it. The commands use Logseq 2.0.4's editor markup and may need updating if Logseq changes it.
+
+After updating, rebuild and reload this unpacked plugin to activate the docked pane. It uses Logseq's plugin UI and a scoped host layout rule rather than the experimental sidebar renderer. The pane works with Effect enabled or disabled; it does not require access to the host React runtime. Docking relies on Logseq's current `#app-container-wrapper` layout and plugin container visibility class.
 
 ## Install from GitHub Releases
 
-In Logseq's command palette, run **Install plugin from GitHub release** and enter `https://github.com/chs33/my-logseq-toolkit`. Leave **Theme** unchecked. **Enable Effect to use the native right sidebar**: the sidebar renderer needs access to Logseq's host React runtime. Logseq's GitHub installer saves the checkbox value over the release's package setting, so this selection is required even though `package.json` declares `effect: true`.
-
-If Effect is unchecked, the plugin uses a graph window instead. Versions before this fix stop during startup with Effect unchecked, so neither the toolbar nor the commands appear. For an existing installation of that version, reinstall from GitHub with **Effect checked**, then reload Logseq. Disable or remove any unpacked copy first so only one copy of the toolkit is active.
+In Logseq's command palette, run **Install plugin from GitHub release** and enter `https://github.com/chs33/my-logseq-toolkit`. Leave **Theme** unchecked. **Effect is optional** for the docked graph pane. Disable or remove any unpacked copy first so only one copy of the toolkit is active.
 
 Use the graph toolbar icon or the **Open DB local graph** / **Toggle DB local graph** commands. If the commands work but the icon is hidden, pin the toolkit's graph item from Logseq's toolbar menu. Enable automatic update checks from the Plugins page's **⋮** menu to receive future releases through Logseq.
 
